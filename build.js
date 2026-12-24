@@ -12,7 +12,7 @@ const DEFAULT_SITE = {
   title: '纸间',
   tagline: '一本慢慢写的生活杂志',
   description: '记录阅读、生活与灵感的个人博客。',
-  author: '小舟',
+  author: '汤汤',
   authorBio: '喜欢在清晨写字的人。',
   avatar: '',
   logo: '',
@@ -1163,7 +1163,7 @@ function galleryPage(site, collections) {
     <header class="page-head">
       <p class="eyebrow"><span class="eyebrow-line"></span>Gallery</p>
       <h1 class="page-title">相册</h1>
-      <p class="page-desc">用照片收藏的那些瞬间，点击可以放大查看。</p>
+      <p class="page-desc">用照片收藏的那些美好瞬间，点击可以放大查看。</p>
     </header>
     ${
       gallery.length
