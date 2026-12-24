@@ -379,6 +379,25 @@ html[data-theme="dark"] .theme-toggle .icon-sun {
   z-index: 1;
 }
 
+.cover-title {
+  position: relative;
+  z-index: 1;
+  max-width: 78%;
+  padding: 0 10px;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: clamp(1.25rem, 2.4vw, 2.1rem);
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  text-align: center;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .cover-no,
 .cover-label {
   position: absolute;
@@ -678,6 +697,13 @@ a.tag:hover {
   font-size: clamp(3.4rem, 5vw, 5rem);
 }
 
+.post-card .cover-title {
+  max-width: 82%;
+  font-size: clamp(1.02rem, 1.8vw, 1.32rem);
+  line-height: 1.55;
+  -webkit-line-clamp: 2;
+}
+
 .post-card .cover-no,
 .post-card .cover-label {
   font-size: 10px;
@@ -693,6 +719,10 @@ a.tag:hover {
 
 .post-card:hover .cover-char {
   transform: translateY(-4%) scale(1.05);
+}
+
+.post-card:hover .cover-title {
+  transform: translateY(-3px) scale(1.02);
 }
 
 .post-card-body {
@@ -925,6 +955,12 @@ a.tag:hover {
 
 .article-cover .cover-char {
   font-size: clamp(4.5rem, 9vw, 8rem);
+}
+
+.article-cover .cover-title {
+  max-width: 72%;
+  font-size: clamp(1.5rem, 3vw, 2.4rem);
+  -webkit-line-clamp: 2;
 }
 
 .article-layout {
