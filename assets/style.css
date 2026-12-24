@@ -2355,6 +2355,19 @@ a.tag:hover {
   color: #2b3a32;
 }
 
+.friend-card-avatar-img {
+  overflow: hidden;
+  background: var(--paper-3);
+  border: 1px solid var(--line);
+}
+
+.friend-card-avatar-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .friend-card-info {
   min-width: 0;
   display: flex;

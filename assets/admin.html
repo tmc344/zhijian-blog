@@ -690,7 +690,25 @@
       border: 1px solid var(--line);
       border-radius: 14px;
     }
-    .dyn-row.friend-row { grid-template-columns: 150px 1.2fr 1fr 40px; }
+    .dyn-row.friend-row { grid-template-columns: 46px 140px 1.2fr 1fr 40px; }
+    .friend-avatar-btn {
+      width: 44px; height: 44px;
+      padding: 0;
+      border-radius: 50%;
+      border: 1px dashed var(--line-strong);
+      background: var(--paper);
+      color: var(--muted);
+      font-family: var(--serif);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      transition: border-color .15s, color .15s;
+    }
+    .friend-avatar-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .friend-avatar-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .dyn-row input, .dyn-row textarea {
       width: 100%;
       padding: 8px 11px;
@@ -1485,11 +1503,21 @@
           return `https://${s}`;
         };
         const friends = (Array.isArray(payload.friends) ? payload.friends : [])
-          .map((f) => ({
-            name: String((f && f.name) || '').trim().slice(0, 40),
-            url: normUrl(f && f.url).slice(0, 300),
-            desc: String((f && f.desc) || '').trim().slice(0, 100),
-          }))
+          .map((f) => {
+            const avatarRaw = String((f && f.avatar) || '').trim().slice(0, 300);
+            const avatar =
+              /^images\/[A-Za-z0-9._-]+$/.test(avatarRaw) ||
+              /^https?:\/\//i.test(avatarRaw) ||
+              avatarRaw.startsWith('/')
+                ? avatarRaw
+                : '';
+            return {
+              name: String((f && f.name) || '').trim().slice(0, 40),
+              url: normUrl(f && f.url).slice(0, 300),
+              desc: String((f && f.desc) || '').trim().slice(0, 100),
+              avatar,
+            };
+          })
           .filter((f) => f.name && f.url)
           .slice(0, 100);
         const moments = (Array.isArray(payload.moments) ? payload.moments : [])
@@ -2254,12 +2282,21 @@
         }
         box.innerHTML = arr
           .map(
-            (f, i) => `<div class="dyn-row friend-row" data-i="${i}">
-              <input class="f-name" value="${escapeHtml(f.name || '')}" placeholder="站点名称">
-              <input class="f-url" value="${escapeHtml(f.url || '')}" placeholder="https://example.com">
-              <input class="f-desc" value="${escapeHtml(f.desc || '')}" placeholder="一句话介绍（可选）">
-              <button class="icon-btn" data-action="del-friend" title="删除">✕</button>
-            </div>`
+            (f, i) => {
+              const av = String(f.avatar || '').trim();
+              const ch = Array.from(String(f.name || '').trim())[0] || '友';
+              const avSrc = av ? localPreviews[av] || av : '';
+              return `<div class="dyn-row friend-row" data-i="${i}">
+                <button type="button" class="friend-avatar-btn" data-action="pick-friend-avatar" title="点击上传友链头像">${
+                  avSrc ? `<img src="${escapeHtml(avSrc)}" alt="">` : escapeHtml(ch)
+                }</button>
+                <input type="file" class="friend-avatar-file" accept="image/*" hidden>
+                <input class="f-name" value="${escapeHtml(f.name || '')}" placeholder="站点名称">
+                <input class="f-url" value="${escapeHtml(f.url || '')}" placeholder="https://example.com">
+                <input class="f-desc" value="${escapeHtml(f.desc || '')}" placeholder="一句话介绍（可选）">
+                <button class="icon-btn" data-action="del-friend" title="删除">✕</button>
+              </div>`;
+            }
           )
           .join('');
       }
@@ -2272,13 +2309,36 @@
         if (e.target.classList.contains('f-desc')) item.desc = e.target.value;
       });
       $('friends-list').addEventListener('click', (e) => {
-        if (e.target.dataset.action !== 'del-friend') return;
+        const action = e.target.dataset.action;
+        if (action === 'pick-friend-avatar') {
+          const fileInput = e.target.closest('.dyn-row').querySelector('.friend-avatar-file');
+          if (fileInput) fileInput.click();
+          return;
+        }
+        if (action !== 'del-friend') return;
         const i = Number(e.target.closest('.dyn-row').dataset.i);
         settingsState.friends.splice(i, 1);
         renderFriendsEditor();
       });
+      $('friends-list').addEventListener('change', async (e) => {
+        if (!e.target.classList.contains('friend-avatar-file')) return;
+        const row = e.target.closest('.dyn-row');
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file || !row) return;
+        const item = settingsState.friends[Number(row.dataset.i)];
+        if (!item) return;
+        try {
+          toast('友链头像上传中…');
+          item.avatar = await uploadImage(file, { square: true, maxSize: 200 });
+          renderFriendsEditor();
+          toast('头像已上传，记得点右上角「保存设置」');
+        } catch (err) {
+          toast(err.message || '友链头像上传失败', true);
+        }
+      });
       $('friends-add').addEventListener('click', () => {
-        settingsState.friends.push({ name: '', url: '', desc: '' });
+        settingsState.friends.push({ name: '', url: '', desc: '', avatar: '' });
         renderFriendsEditor();
         const inputs = $('friends-list').querySelectorAll('.f-name');
         if (inputs.length) inputs[inputs.length - 1].focus();
