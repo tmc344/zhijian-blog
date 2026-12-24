@@ -1182,36 +1182,53 @@
         return data.encoding === 'base64' ? b64decodeUtf8(data.content) : data.content;
       }
 
-      async function ghCommitFiles(files, message) {
-        const cfg = ghConfig;
-        const branch = cfg.branch || 'main';
-        const ref = await ghApi(`/git/ref/heads/${encodeURIComponent(branch)}`);
-        if (ref.__status === 404) throw new Error(`找不到分支「${branch}」，请点右上角重新连接 GitHub 检查分支名`);
-        const headSha = ref.object.sha;
-        const headCommit = await ghApi(`/git/commits/${headSha}`);
-        const treeItems = [];
-        for (const f of files) {
-          if (f.delete) {
-            treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
-            continue;
+      let commitChain = Promise.resolve();
+      function ghCommitFiles(files, message) {
+        const run = async () => {
+          const cfg = ghConfig;
+          const branch = cfg.branch || 'main';
+          const treeItems = [];
+          for (const f of files) {
+            if (f.delete) {
+              treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
+              continue;
+            }
+            const content = f.base64 !== undefined ? f.base64 : b64encodeUtf8(f.text || '');
+            const blob = await ghApi('/git/blobs', { method: 'POST', body: { content, encoding: 'base64' } });
+            treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
           }
-          const content = f.base64 !== undefined ? f.base64 : b64encodeUtf8(f.text || '');
-          const blob = await ghApi('/git/blobs', { method: 'POST', body: { content, encoding: 'base64' } });
-          treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
-        }
-        const tree = await ghApi('/git/trees', {
-          method: 'POST',
-          body: { base_tree: headCommit.tree.sha, tree: treeItems },
-        });
-        const commit = await ghApi('/git/commits', {
-          method: 'POST',
-          body: { message, tree: tree.sha, parents: [headSha] },
-        });
-        await ghApi(`/git/refs/heads/${encodeURIComponent(branch)}`, {
-          method: 'PATCH',
-          body: { sha: commit.sha, force: false },
-        });
-        return commit.sha;
+          let lastErr = null;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              const ref = await ghApi(`/git/ref/heads/${encodeURIComponent(branch)}`);
+              if (ref.__status === 404) throw new Error(`找不到分支「${branch}」，请点右上角重新连接 GitHub 检查分支名`);
+              const headSha = ref.object.sha;
+              const headCommit = await ghApi(`/git/commits/${headSha}`);
+              const tree = await ghApi('/git/trees', {
+                method: 'POST',
+                body: { base_tree: headCommit.tree.sha, tree: treeItems },
+              });
+              const commit = await ghApi('/git/commits', {
+                method: 'POST',
+                body: { message, tree: tree.sha, parents: [headSha] },
+              });
+              await ghApi(`/git/refs/heads/${encodeURIComponent(branch)}`, {
+                method: 'PATCH',
+                body: { sha: commit.sha, force: false },
+              });
+              return commit.sha;
+            } catch (err) {
+              lastErr = err;
+              const msg = String((err && err.message) || '');
+              if (!/fast[- ]forward|Reference update failed|422/i.test(msg)) throw err;
+              await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+            }
+          }
+          throw lastErr || new Error('保存失败，请重试');
+        };
+        const next = commitChain.then(run, run);
+        commitChain = next.catch(() => {});
+        return next;
       }
 
       function parseScalar(v) {
