@@ -19,6 +19,9 @@ const DEFAULT_SITE = {
   announcement: '欢迎来到我的小站！这里记录阅读、生活与灵感，慢慢写，慢慢看。',
   footerNote: '用 Markdown 写作。',
   footerExtra: '',
+  galleryEyebrow: 'Gallery',
+  galleryTitle: '相册',
+  galleryDesc: '用照片收藏的那些瞬间，点击可以放大查看。',
   giscusRepo: '',
   giscusRepoId: '',
   giscusCategory: '',
@@ -140,6 +143,8 @@ export function parseFrontMatter(raw) {
           }
         } else if (key === 'featured') {
           meta.featured = valRaw === 'true';
+        } else if (key === 'pinned') {
+          meta.pinned = valRaw === 'true';
         } else {
           meta[key] = stripQuotes(valRaw);
         }
@@ -180,6 +185,7 @@ export function serializePost({ meta = {}, body = '' }) {
   if (meta.excerpt) lines.push(`excerpt: ${yamlValue(meta.excerpt)}`);
   if (meta.cover) lines.push(`cover: ${yamlValue(meta.cover)}`);
   if (meta.featured) lines.push('featured: true');
+  if (meta.pinned) lines.push('pinned: true');
   lines.push('---', '');
   return lines.join('\n') + '\n' + String(body).trim() + '\n';
 }
@@ -500,6 +506,7 @@ export function loadPosts() {
       tags: meta.tags,
       cover: meta.cover || '',
       featured: Boolean(meta.featured),
+      pinned: Boolean(meta.pinned),
       excerpt,
       body,
       html,
@@ -511,6 +518,7 @@ export function loadPosts() {
     };
   });
   posts.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     if (a.date !== b.date) return a.date < b.date ? 1 : -1;
     return a.slug.localeCompare(b.slug);
   });
@@ -653,6 +661,7 @@ function postCardHtml(post, base = '') {
     ${coverHtml(post, { className: 'post-card-cover' })}
     <div class="post-card-body">
       ${tagsHtml(post.tags, base, 'tags', false)}
+      ${post.pinned ? '<span class="pin-badge">置顶</span>' : ''}
       <h3 class="post-card-title">${escapeHtml(post.title)}</h3>
       <p class="post-card-excerpt">${escapeHtml(post.excerpt)}</p>
       <div class="post-card-meta">
@@ -822,35 +831,12 @@ function homePage(site, posts, collections) {
       <p class="empty-hint" id="empty-hint" hidden>没有找到相关的文章，换个关键词试试吧。</p>
     </section>`;
 
-  const tagSection =
-    allTags.length > 0
-      ? `<section class="section tag-section">
-          <div class="section-head">
-            <div class="section-title">
-              <h2>按主题浏览</h2>
-              <span class="section-en">Topics</span>
-            </div>
-          </div>
-          <div class="tag-cloud">
-            ${allTags
-              .map(
-                ([tag, count]) =>
-                  `<a class="tag-chip" href="tags/${encodeURIComponent(tag)}.html"><span>#</span>${escapeHtml(
-                    tag
-                  )}<em>${count}</em></a>`
-              )
-              .join('')}
-          </div>
-        </section>`
-      : '';
-
   const sidebar = sidebarHtml(site, collections, posts);
   const content = `<main>
     ${intro}
     <div class="container home-layout${sidebar ? '' : ' home-layout--single'}">
       <div class="home-main">
         ${grid}
-        ${tagSection}
       </div>
       ${sidebar}
     </div>
@@ -1006,10 +992,13 @@ function archivePage(site, posts) {
 
   const list = years
     .map(
-      (year) => `<section class="archive-year">
-        <h2 class="archive-year-title"><span>${escapeHtml(year)}</span><em>${
-          groups.get(year).length
-        } 篇</em></h2>
+      (year) => `<details class="archive-year">
+        <summary class="archive-year-title">
+          <span class="archive-year-num">${escapeHtml(year)}</span>
+          <span class="archive-year-toggle">归档</span>
+          <em>${groups.get(year).length} 篇</em>
+          <span class="archive-year-arrow" aria-hidden="true">▾</span>
+        </summary>
         <ul class="archive-list">
           ${groups
             .get(year)
@@ -1025,17 +1014,41 @@ function archivePage(site, posts) {
             )
             .join('')}
         </ul>
-      </section>`
+      </details>`
     )
     .join('');
+
+  const allTags = collectTags(posts);
+  const tagSection =
+    allTags.length > 0
+      ? `<section class="section tag-section">
+          <div class="section-head">
+            <div class="section-title">
+              <h2>按主题浏览</h2>
+              <span class="section-en">Topics</span>
+            </div>
+          </div>
+          <div class="tag-cloud">
+            ${allTags
+              .map(
+                ([tag, count]) =>
+                  `<a class="tag-chip" href="tags/${encodeURIComponent(tag)}.html"><span>#</span>${escapeHtml(
+                    tag
+                  )}<em>${count}</em></a>`
+              )
+              .join('')}
+          </div>
+        </section>`
+      : '';
 
   const content = `<main class="container page-shell">
     <header class="page-head">
       <p class="eyebrow"><span class="eyebrow-line"></span>Archive</p>
       <h1 class="page-title">文章归档</h1>
-      <p class="page-desc">目前一共写了 ${posts.length} 篇文章，按时间倒序排列。</p>
+      <p class="page-desc">目前一共写了 ${posts.length} 篇文章，点击年份后面的「归档」展开查看。</p>
     </header>
     <div class="archive-body">${list || '<p class="empty-hint">还没有文章，敬请期待。</p>'}</div>
+    ${tagSection}
   </main>`;
 
   return layout({
@@ -1165,11 +1178,14 @@ function friendsPage(site, collections) {
 
 function galleryPage(site, collections) {
   const { gallery } = collections;
+  const gEyebrow = String(site.galleryEyebrow || '').trim();
+  const gTitle = String(site.galleryTitle || '').trim() || '相册';
+  const gDesc = String(site.galleryDesc || '').trim();
   const content = `<main class="container page-shell">
     <header class="page-head">
-      <p class="eyebrow"><span class="eyebrow-line"></span>Gallery</p>
-      <h1 class="page-title">相册</h1>
-      <p class="page-desc">用照片收藏的那些瞬间，点击可以放大查看。</p>
+      ${gEyebrow ? `<p class="eyebrow"><span class="eyebrow-line"></span>${escapeHtml(gEyebrow)}</p>` : ''}
+      <h1 class="page-title">${escapeHtml(gTitle)}</h1>
+      ${gDesc ? `<p class="page-desc">${escapeHtml(gDesc)}</p>` : ''}
     </header>
     ${
       gallery.length
@@ -1195,8 +1211,8 @@ function galleryPage(site, collections) {
 
   return layout({
     site,
-    title: '相册',
-    description: `相册 - ${site.tagline}`,
+    title: gTitle,
+    description: `${gTitle} - ${site.tagline}`,
     active: 'gallery',
     bodyClass: 'page-gallery',
     content,
