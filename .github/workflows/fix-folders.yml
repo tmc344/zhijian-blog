@@ -1,0 +1,36 @@
+name: Fix blog folders
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Move files into assets and content
+        run: |
+          if [ ! -f style.css ]; then
+            echo "结构已经正确，无需处理"
+            exit 0
+          fi
+          mkdir -p assets content/posts
+          for f in style.css admin.html app.js favicon.svg; do
+            [ -f "$f" ] && git mv -f "$f" assets/ || true
+          done
+          for f in site.json friends.json moments.json gallery.json about.md; do
+            [ -f "$f" ] && git mv -f "$f" content/ || true
+          done
+          for f in *.md; do
+            [ -f "$f" ] && git mv -f "$f" content/posts/ || true
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "整理博客目录结构" || echo "没有需要提交的修改"
+          git push
