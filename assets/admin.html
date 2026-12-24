@@ -230,6 +230,7 @@
       align-self: flex-start;
     }
     .check input { accent-color: var(--accent); width: 15px; height: 15px; }
+    .check-row { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 
     .editor-bar {
       display: flex;
@@ -337,6 +338,8 @@
       margin-bottom: 12px;
     }
     .md-help-head h3 { font-family: var(--serif); font-size: 1.35rem; color: var(--ink); }
+    .md-img-card { width: min(480px, 100%); }
+    .md-img-fields { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
     .md-help-head button {
       border: 0;
       background: var(--paper-3);
@@ -646,6 +649,7 @@
     }
     .url-row input:focus { border-color: var(--accent); }
     .gallery-url-row { margin: 0 0 14px; max-width: 680px; }
+    .gallery-copy-fields { margin: 0 0 16px; }
     .friend-row .f-avatar { grid-column: 1 / -1; }
     .upload-row {
       display: flex;
@@ -882,7 +886,10 @@
           <label for="f-excerpt">摘要（显示在文章卡片上，可选）</label>
           <textarea id="f-excerpt" rows="2" placeholder="用一两句话概括这篇文章…"></textarea>
         </div>
-        <label class="check"><input type="checkbox" id="f-featured"> 在首页设为本期推荐</label>
+        <div class="check-row">
+          <label class="check"><input type="checkbox" id="f-pinned"> 置顶文章（排在首页和归档最前面）</label>
+          <label class="check"><input type="checkbox" id="f-featured"> 在首页设为本期推荐</label>
+        </div>
       </div>
 
       <div class="editor-bar">
@@ -905,7 +912,7 @@
             <button type="button" data-action="quote" title="引用一段话">引用</button>
             <span class="md-sep"></span>
             <button type="button" data-action="link" title="插入链接">链接</button>
-            <button type="button" data-action="image" title="上传并插入图片">图片</button>
+            <button type="button" data-action="image" title="插入图片（本地上传或图片链接）">图片</button>
             <button type="button" data-action="code" title="插入代码块">代码</button>
             <button type="button" data-action="table" title="插入表格">表格</button>
             <button type="button" data-action="hr" title="插入分割线">分割线</button>
@@ -1025,6 +1032,11 @@
               <input type="file" id="gallery-input" class="upload-input" accept="image/*" multiple>
             </div>
           </div>
+          <div class="settings-grid gallery-copy-fields">
+            <div class="field"><label for="s-gallery-eyebrow">相册页顶部小字（留空则不显示）</label><input id="s-gallery-eyebrow" placeholder="Gallery"></div>
+            <div class="field"><label for="s-gallery-title">相册页大标题</label><input id="s-gallery-title" placeholder="相册"></div>
+            <div class="field full"><label for="s-gallery-desc">相册页介绍文案</label><input id="s-gallery-desc" placeholder="用照片收藏的那些瞬间，点击可以放大查看。"></div>
+          </div>
           <div class="url-row gallery-url-row">
             <input id="gallery-url" type="url" placeholder="粘贴图片链接 https://..." spellcheck="false">
             <button class="btn ghost" id="gallery-url-add" type="button">添加链接图片</button>
@@ -1118,6 +1130,30 @@
     </div>
   </div>
 
+  <div class="md-help-modal" id="md-img-modal" hidden>
+    <div class="md-help-card md-img-card">
+      <div class="md-help-head">
+        <h3>插入图片</h3>
+        <button type="button" id="md-img-close">关闭</button>
+      </div>
+      <div class="md-img-fields">
+        <div class="field">
+          <label for="md-img-url">图片链接（粘贴网络图片地址）</label>
+          <input id="md-img-url" type="url" placeholder="https://... 或 images/..." spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="md-img-alt">图片说明（可选）</label>
+          <input id="md-img-alt" placeholder="例如：冬日午后的窗边">
+        </div>
+      </div>
+      <p class="hint">也可以直接上传本地图片，会自动压缩并保存到你的仓库。</p>
+      <div class="md-help-foot">
+        <button type="button" class="btn ghost" id="md-img-upload">上传本地图片</button>
+        <button type="button" class="btn" id="md-img-insert">插入链接图片</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -1131,6 +1167,7 @@
         cover: $('f-cover'),
         excerpt: $('f-excerpt'),
         featured: $('f-featured'),
+        pinned: $('f-pinned'),
         body: $('f-body'),
       };
 
@@ -1361,6 +1398,8 @@
                 meta.tags = inner.split(',').map((t) => parseScalar(t)).filter(Boolean);
               } else if (key === 'featured') {
                 meta.featured = val === 'true';
+              } else if (key === 'pinned') {
+                meta.pinned = val === 'true';
               } else {
                 meta[key] = parseScalar(val);
               }
@@ -1377,6 +1416,7 @@
             excerpt: meta.excerpt || '',
             cover: meta.cover || '',
             featured: Boolean(meta.featured),
+            pinned: Boolean(meta.pinned),
           },
           body,
         };
@@ -1400,6 +1440,7 @@
         if (meta.excerpt) lines.push(`excerpt: ${yamlValue(meta.excerpt)}`);
         if (meta.cover) lines.push(`cover: ${yamlValue(meta.cover)}`);
         if (meta.featured) lines.push('featured: true');
+        if (meta.pinned) lines.push('pinned: true');
         lines.push('---', '');
         return lines.join('\n') + '\n' + String(body).trim() + '\n';
       }
@@ -1520,6 +1561,9 @@
           announcement: str(siteRaw.announcement, '欢迎来到我的小站！这里记录阅读、生活与灵感，慢慢写，慢慢看。', 300),
           footerNote: str(siteRaw.footerNote, '', 200),
           footerExtra: str(siteRaw.footerExtra, '', 500),
+          galleryEyebrow: str(siteRaw.galleryEyebrow, 'Gallery', 40),
+          galleryTitle: str(siteRaw.galleryTitle, '相册', 40) || '相册',
+          galleryDesc: str(siteRaw.galleryDesc, '用照片收藏的那些瞬间，点击可以放大查看。', 200),
           giscusRepo: str(siteRaw.giscusRepo, '', 120),
           giscusRepoId: str(siteRaw.giscusRepoId, '', 120),
           giscusCategory: str(siteRaw.giscusCategory, '', 80),
@@ -1588,11 +1632,14 @@
               excerpt: meta.excerpt || '',
               cover: meta.cover || '',
               featured: meta.featured,
+              pinned: Boolean(meta.pinned),
               minutes: estimateMinutes(body),
             };
           })
         );
-        return posts.filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        return posts
+          .filter(Boolean)
+          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || String(b.date).localeCompare(String(a.date)));
       }
 
       async function apiListPosts() {
@@ -1609,10 +1656,11 @@
                 excerpt: meta.excerpt || '',
                 cover: meta.cover || '',
                 featured: meta.featured,
+                pinned: Boolean(meta.pinned),
                 minutes: estimateMinutes(body),
               };
             })
-            .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+            .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || String(b.date).localeCompare(String(a.date)));
         }
         if (backendMode === 'github') return ghListPosts();
         const res = await fetch('/api/posts');
@@ -1819,6 +1867,7 @@
               <div class="post-item-meta">
                 <span>${escapeHtml(p.date)}</span>
                 ${tags}
+                ${p.pinned ? '<span class="star">📌 置顶</span>' : ''}
                 ${p.featured ? '<span class="star">★ 推荐</span>' : ''}
               </div>
             </li>`;
@@ -1855,6 +1904,7 @@
           fields.cover.value = meta.cover || '';
           fields.excerpt.value = meta.excerpt || '';
           fields.featured.checked = Boolean(meta.featured);
+          fields.pinned.checked = Boolean(meta.pinned);
           fields.body.value = body || '';
           state.currentSlug = slug;
           history.replaceState(null, '', `#${slug}`);
@@ -1888,6 +1938,7 @@
         fields.cover.value = '';
         fields.excerpt.value = '';
         fields.featured.checked = false;
+        fields.pinned.checked = false;
         fields.body.value = NEW_POST_TEMPLATE;
         state.currentSlug = null;
         history.replaceState(null, '', location.pathname);
@@ -1993,7 +2044,10 @@
           case 'code': insertBlock('```\n代码\n```', 4, 6); break;
           case 'table': insertBlock('| 列一 | 列二 |\n| --- | --- |\n| 内容 | 内容 |'); break;
           case 'hr': insertBlock('---'); break;
-          case 'image': $('md-image-input').click(); break;
+          case 'image':
+            $('md-img-modal').hidden = false;
+            $('md-img-url').focus();
+            break;
         }
       }
 
@@ -2004,6 +2058,30 @@
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         handleToolbar(btn.dataset.action);
+      });
+
+      const mdImgModal = $('md-img-modal');
+      mdImgModal.addEventListener('click', (e) => {
+        if (e.target === mdImgModal) mdImgModal.hidden = true;
+      });
+      $('md-img-close').addEventListener('click', () => { mdImgModal.hidden = true; });
+      $('md-img-upload').addEventListener('click', () => {
+        mdImgModal.hidden = true;
+        $('md-image-input').click();
+      });
+      $('md-img-insert').addEventListener('click', () => {
+        let url = $('md-img-url').value.trim();
+        if (!url) return toast('请先粘贴图片链接', true);
+        if (url.startsWith('//')) url = `https:${url}`;
+        if (!/^https?:\/\//i.test(url) && !url.startsWith('/') && !/^images\//.test(url)) {
+          return toast('请填写 http(s) 开头的图片链接，或 images/ 开头的站内图片', true);
+        }
+        const alt = $('md-img-alt').value.trim() || '图片';
+        insertBlock(`![${alt}](${url})`);
+        $('md-img-url').value = '';
+        $('md-img-alt').value = '';
+        mdImgModal.hidden = true;
+        toast('图片已插入正文');
       });
 
       $('md-image-input').addEventListener('change', async (e) => {
@@ -2105,6 +2183,7 @@
             cover: fields.cover.value.trim(),
             excerpt: fields.excerpt.value.trim(),
             featured: fields.featured.checked,
+            pinned: fields.pinned.checked,
           },
           body: fields.body.value,
         };
@@ -2216,6 +2295,10 @@
         $('s-notice').value = s.announcement || '';
         $('s-footer').value = s.footerNote || '';
         $('s-footer-extra').value = s.footerExtra || '';
+        $('s-gallery-eyebrow').value = s.galleryEyebrow === undefined ? 'Gallery' : s.galleryEyebrow;
+        $('s-gallery-title').value = s.galleryTitle || '相册';
+        $('s-gallery-desc').value =
+          s.galleryDesc === undefined ? '用照片收藏的那些瞬间，点击可以放大查看。' : s.galleryDesc;
         $('s-about').value = settingsState.about || '';
         $('s-giscus-repo').value = s.giscusRepo || '';
         $('s-giscus-repo-id').value = s.giscusRepoId || '';
@@ -2613,6 +2696,9 @@
           announcement: $('s-notice').value.trim(),
           footerNote: $('s-footer').value.trim(),
           footerExtra: $('s-footer-extra').value.trim(),
+          galleryEyebrow: $('s-gallery-eyebrow').value.trim(),
+          galleryTitle: $('s-gallery-title').value.trim(),
+          galleryDesc: $('s-gallery-desc').value.trim(),
           giscusRepo: $('s-giscus-repo').value.trim(),
           giscusRepoId: $('s-giscus-repo-id').value.trim(),
           giscusCategory: $('s-giscus-category').value.trim(),
