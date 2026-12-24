@@ -533,12 +533,11 @@ function coverHtml(post, { className = '', extra = '' } = {}) {
     )}')"${extra}></div>`;
   }
   const p = post.palette;
-  const ch = Array.from(post.title.trim())[0] || '纸';
-  const label = post.tags[0] || 'Journal';
-  return `<div class="cover ${className}" style="--cv1:${p.c1};--cv2:${p.c2};--cv3:${p.ink}"${extra}>
+  const label = post.tags[0] || '随笔';
+  return `<div class="cover cover--title ${className}" style="--cv1:${p.c1};--cv2:${p.c2};--cv3:${p.ink}"${extra}>
     <span class="cover-no">No.${String(post.order + 1).padStart(2, '0')}</span>
-    <span class="cover-char">${escapeHtml(ch)}</span>
-    <span class="cover-label">${escapeHtml(label)} · Journal</span>
+    <span class="cover-title">${escapeHtml(post.title)}</span>
+    <span class="cover-label">${escapeHtml(label)}</span>
   </div>`;
 }
 
@@ -738,7 +737,6 @@ function layout({ site, base = '', title, description, active = '', bodyClass = 
         ${brandMark}
         <span class="brand-text">
           <strong>${escapeHtml(site.title)}</strong>
-          <small>Journal</small>
         </span>
       </a>
       <div class="header-right">
@@ -795,7 +793,6 @@ function homePage(site, posts, collections) {
   const intro = `<section class="home-intro container">
       <div class="home-intro-frame">
         ${avatar}
-        <span class="home-intro-badge">Journal</span>
       </div>
       <p class="home-intro-eyebrow">${escapeHtml(site.tagline || '')}</p>
       <h1 class="home-intro-name">你好，我是${escapeHtml(site.author || '')}</h1>
@@ -1299,6 +1296,7 @@ export function buildSite({ quiet = false } = {}) {
     path.join(PUBLIC_DIR, 'admin-preview.json'),
     JSON.stringify({
       site,
+      about: aboutMd.trim(),
       friends: collections.friends,
       moments: collections.moments,
       gallery: collections.gallery,
