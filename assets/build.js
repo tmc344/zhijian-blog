@@ -795,7 +795,6 @@ function homePage(site, posts, collections) {
   const intro = `<section class="home-intro container">
       <div class="home-intro-frame">
         ${avatar}
-        <span class="home-intro-badge">Journal</span>
       </div>
       <p class="home-intro-eyebrow">${escapeHtml(site.tagline || '')}</p>
       <h1 class="home-intro-name">你好，我是${escapeHtml(site.author || '')}</h1>
@@ -1299,6 +1298,7 @@ export function buildSite({ quiet = false } = {}) {
     path.join(PUBLIC_DIR, 'admin-preview.json'),
     JSON.stringify({
       site,
+      about: aboutMd.trim(),
       friends: collections.friends,
       moments: collections.moments,
       gallery: collections.gallery,
