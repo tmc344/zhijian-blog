@@ -533,12 +533,11 @@ function coverHtml(post, { className = '', extra = '' } = {}) {
     )}')"${extra}></div>`;
   }
   const p = post.palette;
-  const ch = Array.from(post.title.trim())[0] || '纸';
-  const label = post.tags[0] || 'Journal';
-  return `<div class="cover ${className}" style="--cv1:${p.c1};--cv2:${p.c2};--cv3:${p.ink}"${extra}>
+  const label = post.tags[0] || '随笔';
+  return `<div class="cover cover--title ${className}" style="--cv1:${p.c1};--cv2:${p.c2};--cv3:${p.ink}"${extra}>
     <span class="cover-no">No.${String(post.order + 1).padStart(2, '0')}</span>
-    <span class="cover-char">${escapeHtml(ch)}</span>
-    <span class="cover-label">${escapeHtml(label)} · Journal</span>
+    <span class="cover-title">${escapeHtml(post.title)}</span>
+    <span class="cover-label">${escapeHtml(label)}</span>
   </div>`;
 }
 
@@ -552,11 +551,18 @@ function tagsHtml(tags = [], base = '', className = 'tags', asLinks = true) {
     .join('')}</div>`;
 }
 
+function assetUrl(url = '', base = '') {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s) || s.startsWith('/') || /^data:/i.test(s)) return s;
+  return `${base}${s}`;
+}
+
 function avatarHtml(site, base = '', className = 'avatar-frame') {
   const ch = Array.from(site.author || '作')[0];
   if (site.avatar) {
-    return `<div class="${className} has-img"><img src="${base}${escapeAttr(
-      site.avatar
+    return `<div class="${className} has-img"><img src="${escapeAttr(
+      assetUrl(site.avatar, base)
     )}" alt="${escapeAttr(site.author || '头像')}"></div>`;
   }
   return `<div class="${className}"><span>${escapeHtml(ch)}</span></div>`;
@@ -705,11 +711,6 @@ function layout({ site, base = '', title, description, active = '', bodyClass = 
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
     },
   ];
-  const mark = Array.from(site.title || '纸')[0];
-  const brandMark = site.logo
-    ? `<span class="brand-mark brand-mark-img"><img src="${base}${escapeAttr(site.logo)}" alt=""></span>`
-    : `<span class="brand-mark">${escapeHtml(mark)}</span>`;
-
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -735,10 +736,8 @@ function layout({ site, base = '', title, description, active = '', bodyClass = 
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="${base}index.html">
-        ${brandMark}
         <span class="brand-text">
           <strong>${escapeHtml(site.title)}</strong>
-          <small>Journal</small>
         </span>
       </a>
       <div class="header-right">
@@ -764,7 +763,6 @@ function layout({ site, base = '', title, description, active = '', bodyClass = 
   <footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        ${brandMark}
         <div>
           <strong>${escapeHtml(site.title)}</strong>
           <p>${escapeHtml(site.tagline)}</p>
@@ -927,7 +925,7 @@ function postPage(site, posts, post) {
       <div class="article-meta">
         <span class="avatar">${
           site.avatar
-            ? `<img src="../${escapeAttr(site.avatar)}" alt="">`
+            ? `<img src="${escapeAttr(assetUrl(site.avatar, '../'))}" alt="">`
             : escapeHtml(Array.from(site.author || '作')[0])
         }</span>
         <span class="meta-author">${escapeHtml(site.author)}</span>
@@ -1125,8 +1123,14 @@ function friendsPage(site, collections) {
       } catch {
         host = f.url;
       }
+      const avatar = String(f.avatar || '').trim();
+      const hasAvatar =
+        /^images\/[A-Za-z0-9._-]+$/.test(avatar) || /^https?:\/\//i.test(avatar) || avatar.startsWith('/');
+      const avatarHtml = hasAvatar
+        ? `<span class="friend-card-avatar friend-card-avatar-img"><img src="${escapeAttr(avatar)}" alt="" loading="lazy"></span>`
+        : `<span class="friend-card-avatar" style="background:${bg}">${escapeHtml(ch)}</span>`;
       return `<a class="friend-card" href="${escapeAttr(f.url)}" target="_blank" rel="noopener">
-        <span class="friend-card-avatar" style="background:${bg}">${escapeHtml(ch)}</span>
+        ${avatarHtml}
         <span class="friend-card-info">
           <strong>${escapeHtml(f.name)}</strong>
           ${f.desc ? `<p>${escapeHtml(f.desc)}</p>` : ''}
