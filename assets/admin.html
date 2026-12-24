@@ -911,6 +911,7 @@
       </div>
       <div class="settings-tabs" id="settings-tabs">
         <button class="stab is-active" data-tab="basic">基本资料与头像</button>
+        <button class="stab" data-tab="about">关于页</button>
         <button class="stab" data-tab="moments">日常说说</button>
         <button class="stab" data-tab="gallery">相册</button>
         <button class="stab" data-tab="friends">友链</button>
@@ -956,6 +957,16 @@
             <div class="field"><label for="s-giscus-repo-id">仓库 ID（repoId）</label><input id="s-giscus-repo-id" placeholder="例如 R_kgDO..." spellcheck="false"></div>
             <div class="field"><label for="s-giscus-category">讨论分类名称</label><input id="s-giscus-category" placeholder="例如 Announcements" spellcheck="false"></div>
             <div class="field"><label for="s-giscus-category-id">讨论分类 ID（categoryId）</label><input id="s-giscus-category-id" placeholder="例如 DIC_kwDO..." spellcheck="false"></div>
+          </div>
+        </section>
+
+        <section class="stab-panel" data-panel="about">
+          <div class="panel-bar">
+            <p class="hint">编辑「关于」页面的内容，支持 Markdown（标题、列表、加粗、链接、图片等），保存后约 1 分钟更新到网站。</p>
+          </div>
+          <div class="field">
+            <label for="s-about">关于页内容</label>
+            <textarea id="s-about" rows="18" spellcheck="false"></textarea>
           </div>
         </section>
 
@@ -1141,10 +1152,13 @@
         const cfg = ghConfig;
         if (!cfg || !cfg.owner || !cfg.repo || !cfg.token) throw new Error('请先连接 GitHub 仓库');
         const apiBase = cfg.apiBase || 'https://api.github.com';
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 40000);
         let res;
         try {
           res = await fetch(`${apiBase}/repos/${cfg.owner}/${cfg.repo}${pathname}`, {
             method,
+            signal: controller.signal,
             headers: {
               Authorization: `Bearer ${cfg.token}`,
               Accept: 'application/vnd.github+json',
@@ -1153,8 +1167,11 @@
             },
             body: body ? JSON.stringify(body) : undefined,
           });
-        } catch {
+        } catch (err) {
+          if (err && err.name === 'AbortError') throw new Error('GitHub 响应超时，请检查网络后再试');
           throw new Error('无法连接 GitHub，请检查网络后重试');
+        } finally {
+          clearTimeout(timer);
         }
         if (res.status === 404) return { __status: 404 };
         if (!res.ok) {
@@ -1183,20 +1200,23 @@
       }
 
       let commitChain = Promise.resolve();
+      function enqueueCommit(fn) {
+        const next = commitChain.then(fn, fn);
+        commitChain = next.catch(() => {});
+        return next;
+      }
       function ghCommitFiles(files, message) {
         const run = async () => {
           const cfg = ghConfig;
           const branch = cfg.branch || 'main';
-          const treeItems = [];
-          for (const f of files) {
-            if (f.delete) {
-              treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
-              continue;
-            }
-            const content = f.base64 !== undefined ? f.base64 : b64encodeUtf8(f.text || '');
-            const blob = await ghApi('/git/blobs', { method: 'POST', body: { content, encoding: 'base64' } });
-            treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
-          }
+          const treeItems = await Promise.all(
+            files.map(async (f) => {
+              if (f.delete) return { path: f.path, mode: '100644', type: 'blob', sha: null };
+              const content = f.base64 !== undefined ? f.base64 : b64encodeUtf8(f.text || '');
+              const blob = await ghApi('/git/blobs', { method: 'POST', body: { content, encoding: 'base64' } });
+              return { path: f.path, mode: '100644', type: 'blob', sha: blob.sha };
+            })
+          );
           let lastErr = null;
           for (let attempt = 0; attempt < 4; attempt++) {
             try {
@@ -1226,9 +1246,44 @@
           }
           throw lastErr || new Error('保存失败，请重试');
         };
-        const next = commitChain.then(run, run);
-        commitChain = next.catch(() => {});
-        return next;
+        return enqueueCommit(run);
+      }
+
+      // 单文件写入：用 Contents API，请求更少、保存更快
+      function ghCommitSingle(filePath, { text, base64, delete: del, message }) {
+        const run = async () => {
+          const cfg = ghConfig;
+          const branch = cfg.branch || 'main';
+          const apiPath = filePath.split('/').map(encodeURIComponent).join('/');
+          const content = base64 !== undefined ? base64 : b64encodeUtf8(text || '');
+          let lastErr = null;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              const existing = await ghGetFile(filePath);
+              const sha = existing && !Array.isArray(existing) && existing.sha ? existing.sha : undefined;
+              if (del) {
+                if (!sha) return;
+                await ghApi(`/contents/${apiPath}`, {
+                  method: 'DELETE',
+                  body: { message, sha, branch },
+                });
+                return;
+              }
+              await ghApi(`/contents/${apiPath}`, {
+                method: 'PUT',
+                body: { message, content, branch, ...(sha ? { sha } : {}) },
+              });
+              return;
+            } catch (err) {
+              lastErr = err;
+              const msg = String((err && err.message) || '');
+              if (!/does not match|fast[- ]forward|Reference update failed|conflict|409|422/i.test(msg)) throw err;
+              await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+            }
+          }
+          throw lastErr || new Error('保存失败，请重试');
+        };
+        return enqueueCommit(run);
       }
 
       function parseScalar(v) {
@@ -1528,10 +1583,10 @@
         if (previewMode) throw new Error('当前是预览模式，未连接 GitHub；先点右上角「连接 GitHub」保存后才能发布');
         if (backendMode === 'github') {
           const text = serializePostClient(payload);
-          await ghCommitFiles(
-            [{ path: `content/posts/${payload.slug}.md`, text }],
-            `${state.currentSlug ? '更新文章' : '新建文章'}：${payload.meta.title}`
-          );
+          await ghCommitSingle(`content/posts/${payload.slug}.md`, {
+            text,
+            message: `${state.currentSlug ? '更新文章' : '新建文章'}：${payload.meta.title}`,
+          });
           return { ok: true, slug: payload.slug };
         }
         const res = await fetch('/api/post', {
@@ -1544,7 +1599,7 @@
       async function apiDeletePost(slug) {
         if (previewMode) throw new Error('当前是预览模式，不能删除文章；先点右上角「连接 GitHub」');
         if (backendMode === 'github') {
-          await ghCommitFiles([{ path: `content/posts/${slug}.md`, delete: true }], `删除文章：${slug}`);
+          await ghCommitSingle(`content/posts/${slug}.md`, { delete: true, message: `删除文章：${slug}` });
           return { ok: true };
         }
         const res = await fetch(`/api/post?slug=${encodeURIComponent(slug)}`, { method: 'DELETE' });
@@ -1556,7 +1611,7 @@
           const base64 = dataUrl.split(',')[1];
           const safe = String(filename).replace(/[^A-Za-z0-9._-]/g, '-').toLowerCase();
           const path = `content/images/${safe}`;
-          await ghCommitFiles([{ path, base64 }], `上传图片：${safe}`);
+          await ghCommitSingle(path, { base64, message: `上传图片：${safe}` });
           return { ok: true, path: `images/${safe}` };
         }
         const res = await fetch('/api/upload', {
@@ -1571,17 +1626,19 @@
           return {
             ok: true,
             site: previewData.site || {},
+            about: previewData.about || '',
             friends: previewData.friends || [],
             moments: previewData.moments || [],
             gallery: previewData.gallery || [],
           };
         }
         if (backendMode === 'github') {
-          const [s, f, m, g] = await Promise.all([
+          const [s, f, m, g, about] = await Promise.all([
             ghReadText('content/site.json'),
             ghReadText('content/friends.json'),
             ghReadText('content/moments.json'),
             ghReadText('content/gallery.json'),
+            ghReadText('content/about.md'),
           ]);
           const parse = (t, d) => {
             try {
@@ -1590,7 +1647,14 @@
               return d;
             }
           };
-          return { ok: true, site: parse(s, {}), friends: parse(f, []), moments: parse(m, []), gallery: parse(g, []) };
+          return {
+            ok: true,
+            site: parse(s, {}),
+            about: about || '',
+            friends: parse(f, []),
+            moments: parse(m, []),
+            gallery: parse(g, []),
+          };
         }
         const res = await fetch('/api/settings');
         return res.json();
@@ -1605,8 +1669,10 @@
             { path: 'content/moments.json', text: JSON.stringify(norm.moments, null, 2) + '\n' },
             { path: 'content/gallery.json', text: JSON.stringify(norm.gallery, null, 2) + '\n' },
           ];
+          const about = payload.about === undefined ? undefined : String(payload.about).slice(0, 50000);
+          if (about !== undefined) files.push({ path: 'content/about.md', text: about });
           await ghCommitFiles(files, '更新站点设置');
-          return { ok: true, ...norm };
+          return { ok: true, ...norm, ...(about !== undefined ? { about } : {}) };
         }
         const res = await fetch('/api/settings', {
           method: 'POST',
@@ -2053,7 +2119,7 @@
       });
 
       /* ---------- 站点设置 ---------- */
-      const settingsState = { site: {}, friends: [], moments: [], gallery: [], tab: 'basic' };
+      const settingsState = { site: {}, about: '', friends: [], moments: [], gallery: [], tab: 'basic' };
       const settingsOverlay = $('settings-overlay');
       const localPreviews = {};
 
@@ -2093,6 +2159,7 @@
         $('s-notice').value = s.announcement || '';
         $('s-footer').value = s.footerNote || '';
         $('s-footer-extra').value = s.footerExtra || '';
+        $('s-about').value = settingsState.about || '';
         $('s-giscus-repo').value = s.giscusRepo || '';
         $('s-giscus-repo-id').value = s.giscusRepoId || '';
         $('s-giscus-category').value = s.giscusCategory || '';
@@ -2380,6 +2447,7 @@
           const data = await apiGetSettings();
           if (!data.ok) return toast(data.error || '读取设置失败', true);
           settingsState.site = { ...(data.site || {}) };
+          settingsState.about = data.about || '';
           settingsState.friends = (data.friends || []).map((f) => ({ ...f }));
           settingsState.moments = (data.moments || []).map((m) => ({ ...m }));
           settingsState.gallery = (data.gallery || []).map((g) => ({ ...g }));
@@ -2417,6 +2485,7 @@
           giscusCategory: $('s-giscus-category').value.trim(),
           giscusCategoryId: $('s-giscus-category-id').value.trim(),
         };
+        settingsState.about = $('s-about').value;
         const original = btn ? btn.textContent : '';
         if (btn) {
           btn.disabled = true;
@@ -2425,6 +2494,7 @@
         try {
           const data = await apiSaveSettings({
             site: settingsState.site,
+            about: settingsState.about,
             friends: settingsState.friends,
             moments: settingsState.moments,
             gallery: settingsState.gallery,
@@ -2434,6 +2504,7 @@
             return false;
           }
           settingsState.site = { ...data.site };
+          if (data.about !== undefined) settingsState.about = data.about;
           settingsState.friends = data.friends || [];
           settingsState.moments = data.moments || [];
           settingsState.gallery = data.gallery || [];
