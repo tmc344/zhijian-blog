@@ -634,6 +634,19 @@
     .logo-preview { border-radius: 16px; }
     .logo-preview img { border-radius: 16px; }
     .avatar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .url-row { display: flex; gap: 8px; align-items: center; width: 100%; margin-top: 4px; }
+    .url-row input {
+      flex: 1; min-width: 0;
+      padding: 8px 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--paper);
+      outline: none;
+      font-size: 13px;
+    }
+    .url-row input:focus { border-color: var(--accent); }
+    .gallery-url-row { margin: 0 0 14px; max-width: 680px; }
+    .friend-row .f-avatar { grid-column: 1 / -1; }
     .upload-row {
       display: flex;
       align-items: center;
@@ -944,7 +957,11 @@
                 <input type="file" id="avatar-input" class="upload-input" accept="image/*">
               </div>
               <button class="btn ghost" id="avatar-reset">使用默认文字头像</button>
-              <p class="hint">从手机或电脑选一张图即可，会自动居中裁成圆形并压缩；上传后自动保存，刷新首页就能看到。若提示无法读取（例如 iPhone 的 HEIC 原图），请改用截图或 JPG 图片。</p>
+              <div class="url-row">
+                <input id="avatar-url" type="url" placeholder="或粘贴图片链接 https://..." spellcheck="false">
+                <button class="btn ghost" id="avatar-url-apply" type="button">使用链接</button>
+              </div>
+              <p class="hint">从手机或电脑选一张图即可，会自动居中裁成圆形并压缩；也可以粘贴外链图片地址。上传或应用后自动保存，刷新首页就能看到。若提示无法读取（例如 iPhone 的 HEIC 原图），请改用截图或 JPG 图片。</p>
             </div>
           </div>
           <div class="avatar-setting">
@@ -955,7 +972,11 @@
                 <input type="file" id="logo-input" class="upload-input" accept="image/*">
               </div>
               <button class="btn ghost" id="logo-reset">使用默认文字图标</button>
-              <p class="hint">显示在页面最左上角和页脚，和首页头像互不影响；会自动裁成方形并压缩，上传后自动保存。</p>
+              <div class="url-row">
+                <input id="logo-url" type="url" placeholder="或粘贴图片链接 https://..." spellcheck="false">
+                <button class="btn ghost" id="logo-url-apply" type="button">使用链接</button>
+              </div>
+              <p class="hint">和首页头像互不影响；会自动裁成方形并压缩，也可以粘贴外链图片地址，上传或应用后自动保存。</p>
             </div>
           </div>
           <div class="settings-grid">
@@ -998,11 +1019,15 @@
 
         <section class="stab-panel" data-panel="gallery">
           <div class="panel-bar">
-            <p class="hint">上传的照片会显示在首页侧边栏和「相册」页，支持一次选择多张。</p>
+            <p class="hint">上传的照片会显示在首页侧边栏和「相册」页，支持一次选择多张，也可以粘贴网络图片链接。</p>
             <div class="upload-row">
               <span class="upload-title">上传照片</span>
               <input type="file" id="gallery-input" class="upload-input" accept="image/*" multiple>
             </div>
+          </div>
+          <div class="url-row gallery-url-row">
+            <input id="gallery-url" type="url" placeholder="粘贴图片链接 https://..." spellcheck="false">
+            <button class="btn ghost" id="gallery-url-add" type="button">添加链接图片</button>
           </div>
           <div id="gallery-list" class="gallery-edit-grid"></div>
         </section>
@@ -1476,10 +1501,14 @@
         const siteRaw = payload.site && typeof payload.site === 'object' ? payload.site : {};
         const avatarRaw = str(siteRaw.avatar, '', 300);
         const avatar =
-          /^images\/[A-Za-z0-9._-]+$/.test(avatarRaw) || /^https?:\/\//i.test(avatarRaw) ? avatarRaw : '';
+          /^images\/[A-Za-z0-9._-]+$/.test(avatarRaw) || /^https?:\/\//i.test(avatarRaw) || avatarRaw.startsWith('/')
+            ? avatarRaw
+            : '';
         const logoRaw = str(siteRaw.logo, '', 300);
         const logo =
-          /^images\/[A-Za-z0-9._-]+$/.test(logoRaw) || /^https?:\/\//i.test(logoRaw) ? logoRaw : '';
+          /^images\/[A-Za-z0-9._-]+$/.test(logoRaw) || /^https?:\/\//i.test(logoRaw) || logoRaw.startsWith('/')
+            ? logoRaw
+            : '';
         const site = {
           title: str(siteRaw.title, '', 60) || '我的博客',
           tagline: str(siteRaw.tagline, '', 80),
@@ -2295,6 +2324,7 @@
                 <input class="f-url" value="${escapeHtml(f.url || '')}" placeholder="https://example.com">
                 <input class="f-desc" value="${escapeHtml(f.desc || '')}" placeholder="一句话介绍（可选）">
                 <button class="icon-btn" data-action="del-friend" title="删除">✕</button>
+                <input class="f-avatar" value="${escapeHtml(av)}" placeholder="头像图片链接（可选，也可点左侧圆钮上传本地图片）" spellcheck="false">
               </div>`;
             }
           )
@@ -2307,6 +2337,7 @@
         if (e.target.classList.contains('f-name')) item.name = e.target.value;
         if (e.target.classList.contains('f-url')) item.url = e.target.value;
         if (e.target.classList.contains('f-desc')) item.desc = e.target.value;
+        if (e.target.classList.contains('f-avatar')) item.avatar = e.target.value.trim();
       });
       $('friends-list').addEventListener('click', (e) => {
         const action = e.target.dataset.action;
@@ -2321,13 +2352,19 @@
         renderFriendsEditor();
       });
       $('friends-list').addEventListener('change', async (e) => {
-        if (!e.target.classList.contains('friend-avatar-file')) return;
         const row = e.target.closest('.dyn-row');
-        const file = e.target.files[0];
-        e.target.value = '';
-        if (!file || !row) return;
+        if (!row) return;
         const item = settingsState.friends[Number(row.dataset.i)];
         if (!item) return;
+        if (e.target.classList.contains('f-avatar')) {
+          item.avatar = e.target.value.trim();
+          renderFriendsEditor();
+          return;
+        }
+        if (!e.target.classList.contains('friend-avatar-file')) return;
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
         try {
           toast('友链头像上传中…');
           item.avatar = await uploadImage(file, { square: true, maxSize: 200 });
@@ -2419,6 +2456,18 @@
         updateAvatarPreview();
         await persistSettings('已恢复为默认文字头像');
       });
+      $('avatar-url-apply').addEventListener('click', async () => {
+        let v = $('avatar-url').value.trim();
+        if (!v) return toast('请先粘贴图片链接', true);
+        if (v.startsWith('//')) v = `https:${v}`;
+        if (!/^https?:\/\//i.test(v) && !v.startsWith('/')) {
+          return toast('请填写 http(s) 开头的图片链接', true);
+        }
+        settingsState.site.avatar = v;
+        $('avatar-url').value = '';
+        updateAvatarPreview();
+        await persistSettings('头像已更新，刷新首页即可看到');
+      });
 
       $('logo-input').addEventListener('change', async (e) => {
         const file = e.target.files[0];
@@ -2439,6 +2488,18 @@
         updateLogoPreview();
         await persistSettings('已恢复为默认文字图标');
       });
+      $('logo-url-apply').addEventListener('click', async () => {
+        let v = $('logo-url').value.trim();
+        if (!v) return toast('请先粘贴图片链接', true);
+        if (v.startsWith('//')) v = `https:${v}`;
+        if (!/^https?:\/\//i.test(v) && !v.startsWith('/')) {
+          return toast('请填写 http(s) 开头的图片链接', true);
+        }
+        settingsState.site.logo = v;
+        $('logo-url').value = '';
+        updateLogoPreview();
+        await persistSettings('站点图标已更新');
+      });
 
       $('gallery-input').addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);
@@ -2458,6 +2519,18 @@
           renderGalleryEditor();
           await persistSettings(`已上传 ${done} 张照片，网站已更新`);
         }
+      });
+      $('gallery-url-add').addEventListener('click', async () => {
+        let v = $('gallery-url').value.trim();
+        if (!v) return toast('请先粘贴图片链接', true);
+        if (v.startsWith('//')) v = `https:${v}`;
+        if (!/^https?:\/\//i.test(v) && !v.startsWith('/')) {
+          return toast('请填写 http(s) 开头的图片链接', true);
+        }
+        settingsState.gallery.push({ src: v, caption: '' });
+        $('gallery-url').value = '';
+        renderGalleryEditor();
+        await persistSettings('已添加链接图片，网站已更新');
       });
 
       // 支持直接粘贴图片（设置面板打开时）：相册页粘贴加入相册，其余情况作为头像
