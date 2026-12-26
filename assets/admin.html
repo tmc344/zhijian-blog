@@ -636,6 +636,18 @@
     .avatar-preview img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
     .logo-preview { border-radius: 16px; }
     .logo-preview img { border-radius: 16px; }
+    .hero-preview {
+      width: 190px;
+      height: 110px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, #eef4f0, #fbfaf5);
+      border: 3px solid #fff;
+      font-family: var(--sans);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .hero-preview img { border-radius: 0; }
     .avatar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .url-row { display: flex; gap: 8px; align-items: center; width: 100%; margin-top: 4px; }
     .url-row input {
@@ -650,6 +662,10 @@
     .url-row input:focus { border-color: var(--accent); }
     .gallery-url-row { margin: 0 0 14px; max-width: 680px; }
     .gallery-copy-fields { margin: 0 0 16px; }
+    .ge-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .ge-row { display: flex; align-items: center; gap: 8px; }
+    .g-caption-label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .ge-row .g-caption { flex: 1; min-width: 0; }
     .friend-row .f-avatar { grid-column: 1 / -1; }
     .upload-row {
       display: flex;
@@ -984,6 +1000,21 @@
                 <button class="btn ghost" id="logo-url-apply" type="button">使用链接</button>
               </div>
               <p class="hint">和首页头像互不影响；会自动裁成方形并压缩，也可以粘贴外链图片地址，上传或应用后自动保存。</p>
+            </div>
+          </div>
+          <div class="avatar-setting">
+            <div class="avatar-preview hero-preview" id="hero-bg-preview"></div>
+            <div class="avatar-actions">
+              <div class="upload-row">
+                <span class="upload-title">首页首屏背景图</span>
+                <input type="file" id="hero-bg-input" class="upload-input" accept="image/*">
+              </div>
+              <button class="btn ghost" id="hero-bg-reset">恢复纯色背景</button>
+              <div class="url-row">
+                <input id="hero-bg-url" type="url" placeholder="或粘贴图片链接 https://..." spellcheck="false">
+                <button class="btn ghost" id="hero-bg-url-apply" type="button">使用链接</button>
+              </div>
+              <p class="hint">显示在首页最上方全屏头像区域的背景；会自动加一层半透明遮罩保证文字清晰。留空则使用原来的白底光晕效果。</p>
             </div>
           </div>
           <div class="settings-grid">
@@ -1550,6 +1581,13 @@
           /^images\/[A-Za-z0-9._-]+$/.test(logoRaw) || /^https?:\/\//i.test(logoRaw) || logoRaw.startsWith('/')
             ? logoRaw
             : '';
+        const heroBgRaw = str(siteRaw.heroBg, '', 600);
+        const heroBg =
+          /^images\/[A-Za-z0-9._-]+$/.test(heroBgRaw) ||
+          /^https?:\/\/[^\s"'()]+$/i.test(heroBgRaw) ||
+          /^\/[^\s"'()]+$/.test(heroBgRaw)
+            ? heroBgRaw
+            : '';
         const site = {
           title: str(siteRaw.title, '', 60) || '我的博客',
           tagline: str(siteRaw.tagline, '', 80),
@@ -1558,6 +1596,7 @@
           authorBio: str(siteRaw.authorBio, '', 300),
           avatar,
           logo,
+          heroBg,
           announcement: str(siteRaw.announcement, '欢迎来到我的小站！这里记录阅读、生活与灵感，慢慢写，慢慢看。', 300),
           footerNote: str(siteRaw.footerNote, '', 200),
           footerExtra: str(siteRaw.footerExtra, '', 500),
@@ -2285,6 +2324,16 @@
         }
       }
 
+      function updateHeroBgPreview() {
+        const el = $('hero-bg-preview');
+        const p = settingsState.site.heroBg;
+        if (p) {
+          el.innerHTML = `<img src="${escapeHtml(assetSrc(p))}" alt="首屏背景">`;
+        } else {
+          el.textContent = '纯色背景';
+        }
+      }
+
       function fillSettings() {
         const s = settingsState.site;
         $('s-title').value = s.title || '';
@@ -2306,6 +2355,7 @@
         $('s-giscus-category-id').value = s.giscusCategoryId || '';
         updateAvatarPreview();
         updateLogoPreview();
+        updateHeroBgPreview();
         renderMomentsEditor();
         renderGalleryEditor();
         renderFriendsEditor();
@@ -2362,8 +2412,11 @@
             (g, i) => `<div class="gallery-edit-card" data-i="${i}">
               <img src="${escapeHtml(assetSrc(g.src))}" alt="">
               <div class="ge-body">
-                <input class="g-caption" value="${escapeHtml(g.caption || '')}" placeholder="照片说明（可选）">
-                <button class="icon-btn" data-action="del-photo" title="删除">✕</button>
+                <label class="g-caption-label">图片下方文字（输入后自动保存）</label>
+                <div class="ge-row">
+                  <input class="g-caption" value="${escapeHtml(g.caption || '')}" placeholder="例如：冬日午后的窗边">
+                  <button class="icon-btn" data-action="del-photo" title="删除">✕</button>
+                </div>
               </div>
             </div>`
           )
@@ -2374,6 +2427,13 @@
         const card = e.target.closest('.gallery-edit-card');
         if (!card) return;
         settingsState.gallery[Number(card.dataset.i)].caption = e.target.value;
+      });
+      $('gallery-list').addEventListener('change', async (e) => {
+        if (!e.target.classList.contains('g-caption')) return;
+        const card = e.target.closest('.gallery-edit-card');
+        if (!card) return;
+        settingsState.gallery[Number(card.dataset.i)].caption = e.target.value;
+        await persistSettings('图片说明已保存');
       });
       $('gallery-list').addEventListener('click', (e) => {
         if (e.target.dataset.action !== 'del-photo') return;
@@ -2582,6 +2642,38 @@
         $('logo-url').value = '';
         updateLogoPreview();
         await persistSettings('站点图标已更新');
+      });
+
+      $('hero-bg-input').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+          toast('背景图上传中…');
+          settingsState.site.heroBg = await uploadImage(file, { maxSize: 1920 });
+          updateHeroBgPreview();
+          const saved = await persistSettings('首屏背景图已更新，刷新首页即可看到');
+          if (!saved) toast('背景图已上传，请再点一次「保存设置」', true);
+        } catch (err) {
+          toast(err.message || '背景图上传失败', true);
+        }
+      });
+      $('hero-bg-reset').addEventListener('click', async () => {
+        settingsState.site.heroBg = '';
+        updateHeroBgPreview();
+        await persistSettings('已恢复纯色背景');
+      });
+      $('hero-bg-url-apply').addEventListener('click', async () => {
+        let v = $('hero-bg-url').value.trim();
+        if (!v) return toast('请先粘贴图片链接', true);
+        if (v.startsWith('//')) v = `https:${v}`;
+        if (!/^https?:\/\//i.test(v) && !v.startsWith('/')) {
+          return toast('请填写 http(s) 开头的图片链接', true);
+        }
+        settingsState.site.heroBg = v;
+        $('hero-bg-url').value = '';
+        updateHeroBgPreview();
+        await persistSettings('首屏背景图已更新，刷新首页即可看到');
       });
 
       $('gallery-input').addEventListener('change', async (e) => {
