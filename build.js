@@ -16,6 +16,7 @@ const DEFAULT_SITE = {
   authorBio: '喜欢在清晨写字的人。',
   avatar: '',
   logo: '',
+  heroBg: '',
   announcement: '欢迎来到我的小站！这里记录阅读、生活与灵感，慢慢写，慢慢看。',
   footerNote: '用 Markdown 写作。',
   footerExtra: '',
@@ -614,7 +615,7 @@ function sidebarHtml(site, collections, posts = []) {
         </div>
         <ul class="moment-mini-list">
           ${moments
-            .slice(0, 3)
+            .slice(0, 5)
             .map(
               (m) => `<li class="moment-mini">
                 <span class="moment-date">${formatDate(m.date)}</span>
@@ -634,7 +635,7 @@ function sidebarHtml(site, collections, posts = []) {
         </div>
         <div class="mini-gallery">
           ${gallery
-            .slice(0, 6)
+            .slice(0, 5)
             .map(
               (g) => `<a class="mini-photo" href="${escapeAttr(g.src)}" data-lightbox data-caption="${escapeAttr(
                 g.caption || ''
@@ -795,11 +796,23 @@ function layout({ site, base = '', title, description, active = '', bodyClass = 
 </html>`;
 }
 
-function homePage(site, posts, collections) {
-  const allTags = collectTags(posts);
+function homePage(site, pagePosts, collections, opts = {}) {
+  const allPosts = opts.allPosts || pagePosts;
+  const page = opts.page || 1;
+  const totalPages = opts.totalPages || 1;
   const avatar = avatarHtml(site, '', 'home-avatar');
+  const pageHref = (n) => (n <= 1 ? 'index.html' : `page-${n}.html`);
+  const heroBgRaw = String(site.heroBg || '').trim();
+  const heroBg =
+    /^images\/[A-Za-z0-9._-]+$/.test(heroBgRaw) ||
+    /^https?:\/\/[^\s"'()]+$/i.test(heroBgRaw) ||
+    /^\/[^\s"'()]+$/.test(heroBgRaw)
+      ? heroBgRaw
+      : '';
 
-  const intro = `<section class="home-intro container">
+  const intro = `<section class="home-intro home-hero${heroBg ? ' has-hero-bg' : ''}"${
+    heroBg ? ` style="--hero-bg:url('${escapeAttr(heroBg)}')"` : ''
+  }>
       <div class="home-intro-frame">
         ${avatar}
       </div>
@@ -812,6 +825,10 @@ function homePage(site, posts, collections) {
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </a>
       </div>
+      <a class="hero-scroll" href="#latest" aria-label="向下浏览文章">
+        <span>向下浏览</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </a>
     </section>`;
 
   const grid = `<section class="section" id="latest">
@@ -820,18 +837,37 @@ function homePage(site, posts, collections) {
           <h2>近期文章</h2>
           <span class="section-en">Recent Stories</span>
         </div>
+      </div>
+      <div class="latest-search">
         <label class="search-box">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="search" id="search-input" placeholder="搜索标题、标签或摘要…" autocomplete="off">
         </label>
       </div>
       <div class="post-grid" id="post-grid">
-        ${posts.map((p) => postCardHtml(p)).join('')}
+        ${pagePosts.map((p) => postCardHtml(p)).join('')}
       </div>
       <p class="empty-hint" id="empty-hint" hidden>没有找到相关的文章，换个关键词试试吧。</p>
+      ${
+        totalPages > 1
+          ? `<nav class="pagination" aria-label="文章分页">
+              ${
+                page > 1
+                  ? `<a class="page-btn" href="${pageHref(page - 1)}">← 上一页</a>`
+                  : '<span class="page-btn is-disabled">← 上一页</span>'
+              }
+              <span class="page-info">第 ${page} / ${totalPages} 页</span>
+              ${
+                page < totalPages
+                  ? `<a class="page-btn" href="${pageHref(page + 1)}">下一页 →</a>`
+                  : '<span class="page-btn is-disabled">下一页 →</span>'
+              }
+            </nav>`
+          : ''
+      }
     </section>`;
 
-  const sidebar = sidebarHtml(site, collections, posts);
+  const sidebar = sidebarHtml(site, collections, allPosts);
   const content = `<main>
     ${intro}
     <div class="container home-layout${sidebar ? '' : ' home-layout--single'}">
@@ -1273,8 +1309,18 @@ export function buildSite({ quiet = false } = {}) {
     fs.cpSync(imagesSrc, path.join(PUBLIC_DIR, 'images'), { recursive: true });
   }
 
-  // 首页 / 说说 / 相册 / 归档 / 关于
-  fs.writeFileSync(path.join(PUBLIC_DIR, 'index.html'), homePage(site, posts, collections));
+  // 首页（每页 5 篇，自动分页） / 说说 / 相册 / 归档 / 关于
+  for (const file of fs.readdirSync(PUBLIC_DIR)) {
+    if (/^page-\d+\.html$/.test(file)) fs.rmSync(path.join(PUBLIC_DIR, file));
+  }
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(posts.length / PAGE_SIZE));
+  for (let page = 1; page <= totalPages; page++) {
+    const pagePosts = posts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    const html = homePage(site, pagePosts, collections, { allPosts: posts, page, totalPages });
+    const file = page === 1 ? 'index.html' : `page-${page}.html`;
+    fs.writeFileSync(path.join(PUBLIC_DIR, file), html);
+  }
   fs.writeFileSync(path.join(PUBLIC_DIR, 'moments.html'), momentsPage(site, collections));
   fs.writeFileSync(path.join(PUBLIC_DIR, 'gallery.html'), galleryPage(site, collections));
   fs.writeFileSync(path.join(PUBLIC_DIR, 'friends.html'), friendsPage(site, collections));
